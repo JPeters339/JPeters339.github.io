@@ -1,0 +1,447 @@
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mind Map Builder</title>
+
+<style>
+    body {
+        font-family: Arial, sans-serif;
+        margin: 0;
+        background: #f4f6f9;
+    }
+
+    header {
+        background: #2563eb;
+        color: white;
+        padding: 15px;
+        text-align: center;
+    }
+
+    .toolbar {
+        padding: 15px;
+        background: white;
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+    }
+
+    button {
+        padding: 10px 15px;
+        background: #2563eb;
+        color: white;
+        border: none;
+        border-radius: 5px;
+        cursor: pointer;
+    }
+
+    button:hover {
+        background: #1d4ed8;
+    }
+
+    #canvas {
+        position: relative;
+        height: 600px;
+        margin: 15px;
+        background: white;
+        border: 1px solid #ccc;
+        overflow: hidden;
+    }
+
+    .node {
+        position: absolute;
+        padding: 12px 18px;
+        background: #dbeafe;
+        border: 2px solid #2563eb;
+        border-radius: 10px;
+        cursor: move;
+        user-select: none;
+        min-width: 80px;
+        text-align: center;
+        z-index: 2;
+    }
+
+    .node.selected {
+        background: #fef08a;
+        border-color: #ca8a04;
+    }
+
+    svg {
+        position: absolute;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+        z-index: 1;
+    }
+</style>
+</head>
+
+<body>
+
+<header>
+    <h1>Mind Map Builder</h1>
+</header>
+
+<div class="toolbar">
+    <button onclick="addNode()">Add Child</button>
+    <button onclick="editNode()">Edit Node</button>
+    <button onclick="deleteNode()">Delete Node</button>
+    <button onclick="saveMap()">Save Map</button>
+    <button onclick="document.getElementById('fileInput').click()">
+        Load Map
+    </button>
+    <button onclick="newMap()">New Map</button>
+
+    <input type="file" id="fileInput"
+           accept=".json"
+           style="display:none"
+           onchange="loadMap(event)">
+</div>
+
+<div id="canvas">
+    <svg id="connections"></svg>
+</div>
+
+<script>
+let nodes = [];
+let selectedNode = null;
+let nextId = 1;
+
+const canvas = document.getElementById("canvas");
+const svg = document.getElementById("connections");
+
+// Create a node
+function createNode(text, x, y, parentId = null) {
+    const node = {
+        id: nextId++,
+        text: text,
+        x: x,
+        y: y,
+        parentId: parentId
+    };
+
+    nodes.push(node);
+
+    // Keep the current parent selected
+    render();
+
+    return node;
+}
+
+// Draw all nodes and connections
+function render() {
+    canvas.querySelectorAll(".node").forEach(el => el.remove());
+    svg.innerHTML = "";
+
+    // Draw connections
+    nodes.forEach(node => {
+        if (node.parentId !== null) {
+            const parent = nodes.find(n => n.id === node.parentId);
+
+            if (parent) {
+                const line = document.createElementNS(
+                    "http://www.w3.org/2000/svg", "line"
+                );
+
+                line.setAttribute("x1", parent.x + 50);
+                line.setAttribute("y1", parent.y + 20);
+                line.setAttribute("x2", node.x + 50);
+                line.setAttribute("y2", node.y + 20);
+                line.setAttribute("stroke", "#64748b");
+                line.setAttribute("stroke-width", "2");
+
+                svg.appendChild(line);
+            }
+        }
+    });
+
+    // Draw nodes
+    nodes.forEach(node => {
+        const element = document.createElement("div");
+
+        element.className = "node";
+        element.textContent = node.text;
+        element.style.left = node.x + "px";
+        element.style.top = node.y + "px";
+
+        if (node.id === selectedNode) {
+            element.classList.add("selected");
+        }
+
+        element.onclick = () => selectNode(node.id);
+
+        element.ondblclick = () => {
+            selectNode(node.id);
+            editNode();
+        };
+
+        enableDragging(element, node);
+
+        canvas.appendChild(element);
+    });
+}
+
+// Select a node
+function selectNode(id) {
+    selectedNode = id;
+    render();
+}
+
+// Add a child node
+function addNode() {
+    if (selectedNode === null) {
+        alert("Select a node first.");
+        return;
+    }
+
+    const parent = nodes.find(n => n.id === selectedNode);
+
+    if (!parent) return;
+
+    const text = prompt("Enter new idea:");
+
+    if (!text || !text.trim()) return;
+
+    const siblingCount = nodes.filter(
+    n => n.parentId === parent.id
+).length;
+
+const x = Math.min(
+    parent.x + 180,
+    Math.max(0, canvas.clientWidth - 150)
+);
+
+const y = Math.min(
+    parent.y + 80 + siblingCount * 70,
+    Math.max(0, canvas.clientHeight - 60)
+);
+
+    createNode(text.trim(), x, y, parent.id);
+}
+
+// Edit selected node
+function editNode() {
+    const node = nodes.find(n => n.id === selectedNode);
+
+    if (!node) {
+        alert("Select a node first.");
+        return;
+    }
+
+    const text = prompt("Edit idea:", node.text);
+
+    if (text && text.trim()) {
+        node.text = text.trim();
+        render();
+    }
+}
+
+// Delete node and its descendants
+function deleteNode() {
+    const node = nodes.find(n => n.id === selectedNode);
+
+    if (!node) return;
+
+    if (node.parentId === null) {
+        alert("The main topic cannot be deleted.");
+        return;
+    }
+
+    const idsToDelete = new Set([node.id]);
+
+    let changed = true;
+
+    while (changed) {
+        changed = false;
+
+        nodes.forEach(n => {
+            if (idsToDelete.has(n.parentId) &&
+                !idsToDelete.has(n.id)) {
+                idsToDelete.add(n.id);
+                changed = true;
+            }
+        });
+    }
+
+    nodes = nodes.filter(n => !idsToDelete.has(n.id));
+
+    selectedNode = node.parentId;
+    render();
+}
+
+// Enable dragging
+function enableDragging(element, node) {
+    let startX, startY;
+    let originalX, originalY;
+
+    element.addEventListener("pointerdown", e => {
+        if (e.button !== 0) return;
+
+        startX = e.clientX;
+        startY = e.clientY;
+
+        originalX = node.x;
+        originalY = node.y;
+
+        element.setPointerCapture(e.pointerId);
+
+        element.onpointermove = moveEvent => {
+            const dx = moveEvent.clientX - startX;
+            const dy = moveEvent.clientY - startY;
+
+            node.x = Math.max(
+                0,
+                Math.min(
+                    canvas.clientWidth - element.offsetWidth,
+                    originalX + dx
+                )
+            );
+
+            node.y = Math.max(
+                0,
+                Math.min(
+                    canvas.clientHeight - element.offsetHeight,
+                    originalY + dy
+                )
+            );
+
+            element.style.left = node.x + "px";
+            element.style.top = node.y + "px";
+
+            updateConnections();
+        };
+
+        element.onpointerup = () => {
+            element.onpointermove = null;
+            element.onpointerup = null;
+        };
+
+        element.onpointercancel = element.onpointerup;
+    });
+}
+
+// Update connection lines while dragging
+function updateConnections() {
+    svg.innerHTML = "";
+
+    nodes.forEach(node => {
+        if (node.parentId !== null) {
+            const parent = nodes.find(n => n.id === node.parentId);
+
+            if (!parent) return;
+
+            const line = document.createElementNS(
+                "http://www.w3.org/2000/svg", "line"
+            );
+
+            line.setAttribute("x1", parent.x + 50);
+            line.setAttribute("y1", parent.y + 20);
+            line.setAttribute("x2", node.x + 50);
+            line.setAttribute("y2", node.y + 20);
+            line.setAttribute("stroke", "#64748b");
+            line.setAttribute("stroke-width", "2");
+
+            svg.appendChild(line);
+        }
+    });
+}
+
+// Save mind map as JSON
+function saveMap() {
+    const data = JSON.stringify(nodes, null, 2);
+
+    const blob = new Blob([data], {
+        type: "application/json"
+    });
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+
+    link.href = url;
+    link.download = "mindmap.json";
+    link.click();
+
+    URL.revokeObjectURL(url);
+}
+
+// Load mind map from JSON
+function loadMap(event) {
+    const file = event.target.files[0];
+
+    if (!file) return;
+
+    const reader = new FileReader();
+
+    reader.onload = e => {
+        try {
+            const loaded = JSON.parse(e.target.result);
+
+            if (!Array.isArray(loaded) ||
+                loaded.length === 0 ||
+                loaded.some(n =>
+                    !Number.isSafeInteger(n.id) ||
+                    !Number.isFinite(n.x) ||
+                    !Number.isFinite(n.y) ||
+                    typeof n.text !== "string" ||
+                    !(n.parentId === null ||
+                      Number.isSafeInteger(n.parentId))
+                )) {
+                throw new Error("Invalid mind map format");
+            }
+
+            const ids = new Set(loaded.map(n => n.id));
+
+            if (ids.size !== loaded.length ||
+                loaded.filter(n => n.parentId === null).length !== 1 ||
+                loaded.some(n =>
+                    n.parentId !== null && !ids.has(n.parentId)
+                )) {
+                throw new Error("Invalid node relationships");
+            }
+
+            // Reject circular parent relationships
+            for (const node of loaded) {
+                const visited = new Set();
+                let current = node;
+
+                while (current) {
+                    if (visited.has(current.id)) {
+                        throw new Error("Circular node relationships");
+                    }
+
+                    visited.add(current.id);
+                    current = loaded.find(n => n.id === current.parentId);
+                }
+            }
+
+            nodes = loaded;
+            nextId = Math.max(...nodes.map(n => n.id)) + 1;
+            selectedNode = nodes.find(n => n.parentId === null).id;
+
+            render();
+        } catch (error) {
+            alert("Could not load map: " + error.message);
+        }
+    };
+
+    reader.readAsText(file);
+    event.target.value = "";
+}
+
+// Start a new map
+function newMap() {
+    if (!confirm("Create a new mind map?")) return;
+
+    nodes = [];
+    nextId = 1;
+    selectedNode = null;
+
+    const root = createNode("Main Topic", 350, 250);
+    selectNode(root.id);
+}
+
+// Initialize
+const root = createNode("Main Topic", 350, 250);
+selectNode(root.id);
+
+</script>
+
+</body>
+</html>
